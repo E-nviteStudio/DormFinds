@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>DormKey: student housing finder</title>
+<title>Calambahay | Your Student Dorm Hunter</title>
 <meta name="claude:search" content="A dormitory and boarding house finder demo for university students. Search and filter rental listings by budget, area, lifestyle and amenities, compare properties, message landlords, schedule visits and reserve rooms. Dusk-over-the-mountain design with key-tag match scores.">
 <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@500;800&family=Instrument+Sans:wght@400;600;700&display=swap" rel="stylesheet">
 <style>
@@ -211,7 +211,7 @@ dialog{width:calc(100vw - 16px);max-width:calc(100vw - 16px);max-height:92dvh}
 </head>
 <body>
 <div class="wrap">
-<header><span class="logo"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><circle cx="8" cy="12" r="4.5"/><path d="M12.5 12H22M18 12v4"/></svg>DormKey</span><nav id="nav"></nav><div class="row" id="who"></div></header>
+<header><span class="logo"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><circle cx="8" cy="12" r="4.5"/><path d="M12.5 12H22M18 12v4"/></svg>CalamBahay</span><nav id="nav"></nav><div class="row" id="who"></div></header>
 <main>
 <section id="browse">
 <div class="hero"><h1>Find a room that fits your budget and your habits</h1>
@@ -258,14 +258,14 @@ const PHOTOS=[["data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAoHCAkIB
 const art={};
 const unesc=v=>{const t=document.createElement('textarea');t.innerHTML=v;return t.value};
 let S={saved:[],cmp:[],visits:[],res:[],chats:{}};
-try{Object.assign(S,JSON.parse(localStorage.getItem('dormkey2')||'{}'))}catch(e){}
+try{Object.assign(S,JSON.parse(localStorage.getItem('CalamBahay2')||'{}'))}catch(e){}
 const U={student:['student123','Juan Dela Cruz','Student'],landlord:['landlord123','Demo Landlord','Landlord'],admin:['admin123','System Admin','Admin']};
 S={me:'',added:[],edits:{},off:false,...S};
 P.push(...S.added);P.forEach(p=>Object.assign(p,S.edits[p.id]));
 const mine=p=>p.owner===U.landlord[1];
 const live=p=>!(S.gone||[]).includes(p.id)&&!(S.closed||[]).includes(p.id)&&(p.status||'Approved')==='Approved'&&!(S.off&&mine(p));
 const active=x=>x.status!=='Declined';
-const save=()=>{try{localStorage.setItem('dormkey2',JSON.stringify(S))}catch(e){}};
+const save=()=>{try{localStorage.setItem('CalamBahay2',JSON.stringify(S))}catch(e){}};
 let tt;const toast=m=>{($('#dlg').open?$('#dlg'):document.body).append($('#toast'));$('#toast').textContent=m;clearTimeout(tt);tt=setTimeout(()=>$('#toast').textContent='',3000)};
 const checks=(box,arr)=>$(box).innerHTML=arr.map(v=>`<label><input type="checkbox" value="${v}"> ${v}</label>`).join('');
 checks('#life',['No curfew','No dogs','All-in utilities']);
@@ -416,7 +416,7 @@ function receiptPNG(r){
  const R=(f,a,b,w,h,q=0)=>{x.fillStyle=f;x.beginPath();x.roundRect?x.roundRect(a,b,w,h,q):x.rect(a,b,w,h);x.fill()};
  const st=status(r),col=st==='Approved'?['#d8f3e6','#11663f']:st==='Declined'?['#fde0e0','#a11d17']:['#ffedcc','#8a5300'];
  R('#fff',0,0,720,840);R('#2a1f70',0,0,720,250);
- T('DormKey',40,70,36,'#fff','left',800);T('Reservation receipt',680,70,22,'#cfc9ff','right');
+ T('CalamBahay',40,70,36,'#fff','left',800);T('Reservation receipt',680,70,22,'#cfc9ff','right');
  T(peso(total(p)),360,165,72,'#fff','center',800);
  R(col[0],270,190,180,38,19);T(st==='Declined'?'Declined, refund due':st,360,216,st==='Declined'?17:21,col[1],'center',700);
  for(const a of[0,720]){x.fillStyle='#1b1738';x.beginPath();x.arc(a,250,18,0,7);x.fill()}
@@ -427,7 +427,7 @@ function receiptPNG(r){
  row('Payment method',r.method);row('Reference no.',plain(r.payref));row('Receipt no.',r.ref);row('Date issued',r.paid||'Not recorded');
  T('Not an official receipt. No money was transferred.',360,805,21,'#b3261e','center',600);
  return c.toDataURL('image/png')}
-const receipt=r=>{const u=receiptPNG(r);return `<div class="receipt"><img src="${u}" alt="Demo receipt ${r.ref}"><a class="dl" href="${u}" download="DormKey-receipt-${r.ref}.png">Download PNG receipt</a></div>`};
+const receipt=r=>{const u=receiptPNG(r);return `<div class="receipt"><img src="${u}" alt="Demo receipt ${r.ref}"><a class="dl" href="${u}" download="CalamBahay-receipt-${r.ref}.png">Download PNG receipt</a></div>`};
 const summary=p=>`<p><b>${p.name}</b><br>${p.type}, ${p.area}. ${p.amen.join(', ')}</p><table><tr><td>Advance (1 month)</td><td>${rent(p)}</td></tr><tr><td>Deposit (1 month)</td><td>${rent(p)}</td></tr><tr><th>Total</th><th>${peso(total(p))}</th></tr></table>`;
 const reqs=()=>['res','visits'].flatMap(k=>S[k].map((x,i)=>({k,x,i})));
 function activity(){
