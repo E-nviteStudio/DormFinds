@@ -1,0 +1,160 @@
+// DormWise: frontend demo only. Role selection is NOT secure authentication.
+const $ = s => document.querySelector(s);
+const esc = v => String(v).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
+const peso = n => '₱' + Number(n).toLocaleString();
+const UNI = [14.1653, 121.2435];
+const dorm = (id, name, area, price, km, type, rooms, safety, amenities) =>
+  ({ id, name, area, price, km, type, rooms, safety, amenities, status: 'approved', lat: UNI[0] + km * .006 * (id % 2 ? 1 : -1), lng: UNI[1] + km * .004 * (id % 3 - 1) });
+const seed = {
+  user: null, saved: [], visits: [], reservations: [], prefs: { budget: 5000, km: 1.5, amenity: 'WiFi' },
+  dorms: [
+    dorm(1, 'Maple Study House', 'Batong Malake', 3500, .4, 'Shared', 5, 88, ['WiFi', 'Study area', 'CCTV']),
+    dorm(2, 'Greenfield Residences', 'Anos', 6500, 1.2, 'Solo', 2, 93, ['WiFi', 'Aircon', 'CCTV']),
+    dorm(3, 'Bamboo Court', 'Mayondon', 2800, 2.4, 'Shared', 8, 76, ['Kitchen', 'Laundry']),
+    dorm(4, 'Hillside Suites', 'Timugan', 8000, 1.8, 'Solo', 3, 90, ['WiFi', 'Aircon', 'Kitchen', 'Laundry'])
+  ]
+};
+let db;
+try { db = JSON.parse(localStorage.getItem('dormwise')) || seed; } catch { db = seed; }
+const save = () => { try { localStorage.setItem('dormwise', JSON.stringify(db)); } catch {} };
+let page = 'find', map, chart, filter = { q: '', max: 10000, km: 5, type: '', amenity: '', safety: 0, sort: 'price' }, showMap = false;
+const find = id => db.dorms.find(d => d.id == id);
+const toast = t => { $('#toast').textContent = t; setTimeout(() => $('#toast').textContent = '', 2500); };
+const pages = { Student: [['find', 'Find a dorm'], ['match', 'Matches'], ['mine', 'My dashboard']], Landlord: [['land', 'My properties']], Admin: [['admin', 'Listing approval']] };
+const opts = (list, v) => list.map(([val, label]) => `<option value="${val}" ${val == v ? 'selected' : ''}>${label}</option>`).join('');
+const amenityList = ['WiFi', 'Aircon', 'CCTV', 'Kitchen', 'Laundry', 'Study area'].map(a => [a, a]);
+
+// Rule-based score, not a real AI model.
+function score(d) {
+  const p = db.prefs;
+  const budget = d.price <= p.budget ? 100 : Math.max(0, 100 - (d.price - p.budget) / 40);
+  const distance = d.km <= p.km ? 100 : Math.max(0, 100 - (d.km - p.km) * 40);
+  const life = d.amenities.includes(p.amenity) ? 100 : 40;
+  return { total: Math.round(budget * .4 + distance * .35 + life * .25), budget: Math.round(budget), distance: Math.round(distance), life };
+}
+
+const card = (d, match) => `<article class="card"><div class="photo" aria-hidden="true">${esc(d.name[0])}</div><div class="pad">
+  ${match ? `<span class="badge">${score(d).total}% match</span>` : ''}<h3>${esc(d.name)}</h3>
+  <div class="mute">${esc(d.area)} · ${d.km} km · Safety ${d.safety}/100</div><p><b>${peso(d.price)}</b>/month · ${d.rooms} rooms</p>
+  ${match ? `<p class="mute">Budget ${score(d).budget}%, distance ${score(d).distance}%, ${esc(db.prefs.amenity)} ${score(d).life === 100 ? 'available' : 'not available'}.</p>` : ''}
+  <button class="primary" data-act="view" data-id="${d.id}">View details</button>
+  <button data-act="fav" data-id="${d.id}" aria-pressed="${db.saved.includes(d.id)}">${db.saved.includes(d.id) ? '♥ Saved' : '♡ Save'}</button></div></article>`;
+const grid = (list, match) => list.length ? `<div class="grid">${list.map(d => card(d, match)).join('')}</div>` : '<p class="item">Nothing here yet. Try changing your filters or saving a dorm.</p>';
+const live = () => db.dorms.filter(d => d.status === 'approved');
+const row = (text, buttons = '') => `<div class="item"><span>${text}</span><span>${buttons}</span></div>`;
+const list = (items, fn) => items.length ? items.map(fn).join('') : '<p class="mute">No records yet.</p>';
+const btn = (act, id, label) => `<button data-act="${act}" data-id="${id}">${label}</button>`;
+
+function results() {
+  const f = filter;
+  const found = live().filter(d => (d.name + d.area).toLowerCase().includes(f.q.toLowerCase()) && d.price <= f.max && d.km <= f.km &&
+    d.safety >= f.safety && (!f.type || d.type === f.type) && (!f.amenity || d.amenities.includes(f.amenity)))
+    .sort((a, b) => f.sort === 'safety' ? b.safety - a.safety : a[f.sort] - b[f.sort]);
+  map?.remove(); map = null;
+  $('#results').innerHTML = (showMap ? '<div id="map"></div>' : '') + grid(found);
+  if (!showMap) return;
+  if (!window.L) return $('#map').textContent = 'Map needs an internet connection.';
+  map = L.map('map').setView(UNI, 14);
+  L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { attribution: '© OpenStreetMap contributors' }).addTo(map);
+  L.circleMarker(UNI).addTo(map).bindPopup('University');
+  found.forEach(d => L.marker([d.lat, d.lng]).addTo(map).bindPopup(`${esc(d.name)}<br>${peso(d.price)}`));
+}
+
+const views = {
+  find: () => `<h1>Hello, ${esc(db.user.name)}. Find your next room.</h1><div class="filters" id="filters">
+    <input name="q" placeholder="Name or location" aria-label="Search" value="${esc(filter.q)}">
+    <select name="max" aria-label="Maximum price">${opts([[10000, 'Any price'], [3500, 'Up to ₱3,500'], [6500, 'Up to ₱6,500']], filter.max)}</select>
+    <select name="km" aria-label="Distance">${opts([[5, 'Any distance'], [.5, 'Within 0.5 km'], [1.5, 'Within 1.5 km']], filter.km)}</select>
+    <select name="type" aria-label="Room type">${opts([['', 'Any room'], ['Solo', 'Solo'], ['Shared', 'Shared']], filter.type)}</select>
+    <select name="amenity" aria-label="Amenity">${opts([['', 'Any amenity'], ...amenityList], filter.amenity)}</select>
+    <select name="safety" aria-label="Safety score">${opts([[0, 'Any safety'], [80, '80 and up'], [90, '90 and up']], filter.safety)}</select>
+    <select name="sort" aria-label="Sort">${opts([['price', 'Lowest price'], ['km', 'Nearest'], ['safety', 'Safest']], filter.sort)}</select>
+    <button data-act="toggle">${showMap ? 'List view' : 'Map view'}</button></div><div id="results"></div>`,
+  match: () => `<h1>Your matches</h1><form class="filters" id="prefs">
+    <label>Budget ₱<input name="budget" type="number" min="1000" required value="${db.prefs.budget}"></label>
+    <label>Max km <input name="km" type="number" min="0.1" step="0.1" required value="${db.prefs.km}"></label>
+    <label>Must have <select name="amenity">${opts(amenityList, db.prefs.amenity)}</select></label>
+    <button class="primary">Update matches</button></form>${grid(live().sort((a, b) => score(b).total - score(a).total), true)}`,
+  mine: () => `<h1>My dashboard</h1><h2>Saved dorms</h2>${grid(live().filter(d => db.saved.includes(d.id)))}
+    <h2>Visits</h2>${list(db.visits, v => row(`${esc(find(v.dorm)?.name || 'Removed listing')}: ${v.date}, ${v.time} (${v.status})`, btn('cancel', v.id, 'Cancel visit')))}
+    <h2>Reservations and simulated payments</h2>${list(db.reservations, r => row(`Receipt DW-${r.id}: ${esc(r.name)}, ${peso(r.total)} via ${r.method} (${r.status})`))}`,
+  land: () => `<h1>My properties</h1><form class="filters" id="add">
+    <input name="name" placeholder="Property name" required><input name="area" placeholder="Area" required>
+    <input name="price" type="number" min="500" placeholder="Monthly price" required><button class="primary">Add property</button></form>
+    ${list(db.dorms, d => row(`<b>${esc(d.name)}</b> · ${peso(d.price)} · ${d.rooms} rooms · ${d.status}`, btn('less', d.id, '− Room') + btn('more', d.id, '+ Room') + btn('price', d.id, 'Edit price') + btn('del', d.id, 'Delete')))}
+    <h2>Booking requests</h2>${list(db.visits, v => row(`${esc(find(v.dorm)?.name || 'Removed listing')}: ${v.date}, ${v.time} (${v.status})`, btn('ok', v.id, 'Approve') + btn('no', v.id, 'Reject')))}
+    <h2>Available rooms</h2><div class="card pad"><canvas id="chart"></canvas></div>`,
+  admin: () => `<h1>Listing approval</h1>${list(db.dorms, d => row(`<b>${esc(d.name)}</b> · ${esc(d.area)} · <span class="badge">${d.status}</span>`, btn('approve', d.id, 'Approve') + btn('reject', d.id, 'Reject')))}`
+};
+
+function render() {
+  map?.remove(); map = null; chart?.destroy(); chart = null; save();
+  if (!db.user) return $('#app').innerHTML = `<div class="card auth"><p class="logo">DormWise</p><form id="login">
+    <input name="name" placeholder="Your name (to register)" required>
+    <input name="email" type="email" placeholder="Email" required>
+    <input name="password" type="password" placeholder="Password (8+ characters)" minlength="8" required>
+    <label><input type="checkbox" data-act="show"> Show password</label>
+    <select name="role" aria-label="Account type">${opts([['Student', 'Student'], ['Landlord', 'Landlord'], ['Admin', 'Administrator (demo)']])}</select>
+    <button class="primary">Enter demo</button><span class="mute">Demo only. Passwords are not stored. Do not use a real one.</span></form></div>`;
+  $('#app').innerHTML = `<div class="shell"><aside><p class="logo">DormWise</p>${pages[db.user.role].map(([p, l]) => `<button class="${p === page ? 'on' : ''}" data-act="nav" data-id="${p}">${l}</button>`).join('')}<button data-act="out">Log out</button></aside><main>${views[page]()}</main></div>`;
+  if (page === 'find') results();
+  if (page === 'land' && window.Chart) chart = new Chart($('#chart'), { type: 'bar', data: { labels: db.dorms.map(d => d.name), datasets: [{ label: 'Rooms', data: db.dorms.map(d => d.rooms), backgroundColor: '#2563EB' }] } });
+}
+
+const open = html => { $('#modal').innerHTML = html + '<p><button data-act="close">Close</button></p>'; if (!$('#modal').open) $('#modal').showModal(); };
+function details(d, tab = 'Overview') {
+  const body = {
+    Overview: `<p>${esc(d.area)}, Los Baños · ${d.type} room · about ${Math.ceil(d.km * 12)} min walk</p><p><b>${peso(d.price)}</b>/month · ${d.rooms} available</p><label>Safety score ${d.safety}/100 <meter min="0" max="100" value="${d.safety}"></meter></label>`,
+    Amenities: `<p>${d.amenities.map(a => `<span class="badge">${a}</span>`).join(' ') || 'None listed.'}</p>`,
+    Reviews: '<p>No reviews yet. Reviews arrive in Part 2.</p>'
+  };
+  open(`<h2>${esc(d.name)}</h2><div class="row">${Object.keys(body).map(t => `<button class="${t === tab ? 'primary' : ''}" data-act="tab" data-id="${d.id}" data-tab="${t}">${t}</button>`).join('')}</div>${body[tab]}
+    <div class="row">${btn('visit', d.id, 'Book a visit')}${d.rooms ? btn('reserve', d.id, 'Reserve now') : '<span class="mute">Fully booked</span>'}</div>`);
+}
+
+document.addEventListener('click', e => {
+  const t = e.target.closest('[data-act]'); if (!t) return;
+  const { act, id, tab } = t.dataset, d = find(id), v = db.visits.find(x => x.id == id);
+  if (act === 'show') return $('[name=password]').type = t.checked ? 'text' : 'password';
+  if (act === 'close') return $('#modal').close();
+  if (act === 'view' || act === 'tab') return details(d, tab);
+  if (act === 'toggle') { showMap = !showMap; t.textContent = showMap ? 'List view' : 'Map view'; return results(); }
+  if (act === 'visit') return open(`<h2>Visit ${esc(d.name)}</h2><form id="book" data-id="${d.id}"><input type="date" name="date" aria-label="Date" min="${new Date().toLocaleDateString('en-CA')}" required><select name="time" aria-label="Time">${opts([['9:00 AM', '9:00 AM'], ['1:00 PM', '1:00 PM'], ['4:00 PM', '4:00 PM']])}</select><button class="primary">Request visit</button></form>`);
+  if (act === 'reserve') return open(`<h2>Reserve ${esc(d.name)}</h2><p>One month rent ${peso(d.price)} + deposit ${peso(d.price)} = <b>${peso(d.price * 2)}</b></p><p class="badge">Simulation only. No money moves.</p><form id="pay" data-id="${d.id}"><select name="method" aria-label="Payment method">${opts([['GCash', 'GCash'], ['Maya', 'Maya'], ['Bank Transfer', 'Bank Transfer']])}</select><button class="primary">Confirm simulated payment</button></form>`);
+  if (act === 'nav') page = id;
+  if (act === 'out') db.user = null;
+  if (act === 'fav') db.saved = db.saved.includes(d.id) ? db.saved.filter(x => x !== d.id) : [...db.saved, d.id];
+  if (act === 'cancel') db.visits = db.visits.filter(x => x !== v);
+  if (act === 'ok') v.status = 'Approved';
+  if (act === 'no') v.status = 'Rejected';
+  if (act === 'more') d.rooms++;
+  if (act === 'less') d.rooms = Math.max(0, d.rooms - 1);
+  if (act === 'del' && t.textContent === 'Delete') return t.textContent = 'Click again to delete';
+  if (act === 'del') db.dorms = db.dorms.filter(x => x !== d);
+  if (act === 'price') return open(`<h2>Edit price</h2><form id="edit" data-id="${d.id}"><input name="price" type="number" min="500" value="${d.price}" required><button class="primary">Save price</button></form>`);
+  if (act === 'approve') d.status = 'approved';
+  if (act === 'reject') d.status = 'rejected';
+  render();
+});
+
+document.addEventListener('submit', e => {
+  e.preventDefault();
+  const f = e.target, x = Object.fromEntries(new FormData(f)), d = find(f.dataset.id);
+  if (f.id === 'login') { db.user = { name: x.name.trim() || 'Student', role: x.role }; page = pages[x.role][0][0]; }
+  if (f.id === 'prefs') db.prefs = { budget: +x.budget, km: +x.km, amenity: x.amenity };
+  if (f.id === 'add') { db.dorms.push({ ...dorm(Date.now(), x.name, x.area, +x.price, 1, 'Shared', 1, 70, []), status: 'pending' }); toast('Submitted for admin approval'); }
+  if (f.id === 'edit') { d.price = +x.price; toast('Price saved'); }
+  if (f.id === 'book') {
+    if (db.visits.some(v => v.dorm === d.id && v.date === x.date && v.time === x.time)) return toast('That slot is taken. Pick another time.');
+    db.visits.push({ id: Date.now(), dorm: d.id, ...x, status: 'Pending' }); toast('Visit requested');
+  }
+  if (f.id === 'pay') { db.reservations.push({ id: Date.now(), name: d.name, total: d.price * 2, method: x.method, status: 'Simulated payment' }); d.rooms--; toast('Reserved. Receipt is in My dashboard.'); }
+  $('#modal').close(); render();
+});
+document.addEventListener('input', e => {
+  if (!e.target.closest('#filters')) return;
+  const { name, value } = e.target;
+  filter[name] = ['max', 'km', 'safety'].includes(name) ? +value : value;
+  results();
+});
+render();
